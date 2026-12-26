@@ -23,6 +23,25 @@ type FileEntry struct {
 }
 
 func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, blockNumber uint64, existingFilesCount uint64) error {
+
+	if fs == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+	if sb == nil {
+		return fmt.Errorf("superblock is nil")
+	}
+	if sb.BlockSize == 0 {
+		return fmt.Errorf("block size cannot be zero")
+	}
+	if sb.BlockSize != fs.BlockSize() {
+		return fmt.Errorf("block size mismatch: superblock=%d, filesystem=%d",
+			sb.BlockSize, fs.BlockSize())
+	}
+	if uint64(len(fe.Filename)) != uint64(fe.FilenameSize) {
+		return fmt.Errorf("filename size mismatch: size=%d, filename length=%d",
+			fe.FilenameSize, len(fe.Filename))
+	}
+
 	//if size is zero, write at 0th index
 
 	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
@@ -50,8 +69,8 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 	if byteOffset+int(fileEntrySize) <= int(sb.BlockSize) {
 		// if there is enough space add entry and write block
 		fileEntryBytes := make([]byte, fileEntrySize)
-		binary.LittleEndian.AppendUint64(fileEntryBytes[0:8], fe.InodeNumber)
-		binary.LittleEndian.AppendUint16(fileEntryBytes[8:10], fe.FilenameSize)
+		binary.LittleEndian.PutUint64(fileEntryBytes[0:8], fe.InodeNumber)
+		binary.LittleEndian.PutUint16(fileEntryBytes[8:10], fe.FilenameSize)
 		fileNameStartIndex := 10
 		fileNameEndIndex := 10 + fe.FilenameSize
 
@@ -68,8 +87,8 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 		fileEntryBytes := make([]byte, 10+fileNameSize)
 		fileEntrySize := fileNameSize + 10
 
-		binary.LittleEndian.AppendUint64(fileEntryBytes[0:8], DELETED_INODE_NUMBER)
-		binary.LittleEndian.AppendUint16(fileEntryBytes[8:10], uint16(fileNameSize))
+		binary.LittleEndian.PutUint64(fileEntryBytes[0:8], DELETED_INODE_NUMBER)
+		binary.LittleEndian.PutUint16(fileEntryBytes[8:10], uint16(fileNameSize))
 
 		copy(fileEntryBytes[10:(fileNameSize+10)], make([]byte, fileNameSize))
 		copy(blockBytes[byteOffset:(byteOffset+int(fileEntrySize))], fileEntryBytes)
