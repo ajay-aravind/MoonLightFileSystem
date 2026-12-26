@@ -104,19 +104,19 @@ func (sb *SuperBlock) Read(fsBlock fileSystemInterface.IfileSystem) error {
 		return fmt.Errorf("unsupported filesystem version: %d", sb.Version)
 	}
 
-	if err := sb.validate(fsBlock); err != nil {
+	if err := sb.Validate(fsBlock); err != nil {
 		return fmt.Errorf("invalid superblock: %w", err)
 	}
 
 	return nil
 }
 
-func (sb *SuperBlock) Write(fsBlock fileSystemInterface.IfileSystem) error {
+func (sb *SuperBlock) Write(fsBlock fileSystemInterface.IfileSystem, blockNumber uint64) error {
 	if sb.BlockSize != fsBlock.BlockSize() {
 		return fmt.Errorf("superblock block size mismatch")
 	}
 
-	if err := sb.validate(fsBlock); err != nil {
+	if err := sb.Validate(fsBlock); err != nil {
 		return fmt.Errorf("refusing to write invalid superblock: %w", err)
 	}
 
@@ -141,11 +141,11 @@ func (sb *SuperBlock) Write(fsBlock fileSystemInterface.IfileSystem) error {
 	binary.LittleEndian.PutUint64(data[96:104], sb.RootInodeNumber)
 	binary.LittleEndian.PutUint32(data[104:108], sb.InodeSize)
 	binary.LittleEndian.PutUint64(data[108:116], sb.TotalInodes)
-	err := fsBlock.WriteBlocks(SUPER_BLOCK_NUMBER, data)
+	err := fsBlock.WriteBlocks(blockNumber, data)
 	return err
 }
 
-func (sb *SuperBlock) validate(fsBlock fileSystemInterface.IfileSystem) error {
+func (sb *SuperBlock) Validate(fsBlock fileSystemInterface.IfileSystem) error {
 	// Basic validation
 	if sb.Version != SUPPORTED_VERSION {
 		return fmt.Errorf("unsupported filesystem version: %d", sb.Version)
@@ -248,4 +248,10 @@ func (sb *SuperBlock) validate(fsBlock fileSystemInterface.IfileSystem) error {
 	}
 
 	return nil
+}
+
+func (sb *SuperBlock) WriteBackup(fsBlock fileSystemInterface.IfileSystem) error {
+	lastBlockIndex := (sb.TotalBlocks - 1)
+	backUpSuperBlockIndex := lastBlockIndex - BACKUP_SUPER_BLOCK_LENGTH
+	return sb.Write(fsBlock, backUpSuperBlockIndex)
 }

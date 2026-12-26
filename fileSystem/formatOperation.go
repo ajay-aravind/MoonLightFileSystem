@@ -1,6 +1,8 @@
 package fileSystem
 
 import (
+	"fmt"
+	"math"
 	"time"
 
 	datamodels "github.com/ajay-aravind/MoonLightFileSystem/fileSystem/dataModels"
@@ -8,8 +10,11 @@ import (
 
 func Format(fs *FileSystem) error {
 
-	// // 1. Validate device properties.
-
+	// 1. Validate device properties.
+	err := validateDevice(fs)
+	if err != nil {
+		return err
+	}
 	// 2. Calculate filesystem layout.
 	sb, err := calculateSuperBlock(fs)
 	if err != nil {
@@ -36,25 +41,25 @@ func Format(fs *FileSystem) error {
 		return err
 	}
 
-	// // 7. Validate superblock.
-	// if err := sb.validate(fs.fsBlock); err != nil {
-	// 	return err
-	// }
+	// 7. Validate superblock.
+	if err := sb.Validate(fs); err != nil {
+		return err
+	}
 
-	// // 8. Write backup superblock.
-	// if err := sb.writeBackup(fs.fsBlock); err != nil {
-	// 	return err
-	// }
+	// 8. Write backup superblock.
+	if err := sb.WriteBackup(fs); err != nil {
+		return err
+	}
 
-	// // 9. Write primary superblock.
-	// if err := sb.write(fs.fsBlock); err != nil {
-	// 	return err
-	// }
+	// 9. Write primary superblock.
+	if err := sb.Write(fs, datamodels.SUPER_BLOCK_NUMBER); err != nil {
+		return err
+	}
 
-	// // 10. Flush all writes.
-	// if err := fs.fsBlock.Flush(); err != nil {
-	// 	return err
-	// }
+	// 10. Flush all writes.
+	if err := fs.Flush(); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -110,34 +115,62 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 		FilenameSize: datamodels.PARENT_FOLDER_NAME_SIZE,
 		Filename:     []byte(datamodels.PARENT_FOLDER_NAME),
 	}
-	
+
 	// block an empty data block in block bitmap
+	allocatedBlockNumber, err := allocateAndGetEmptyDataBlock(fs, sb)
+	if err != nil {
+		fmt.Println("Unable to allocate block for root directory")
+		return err
+	}
+
 	// write file entries to the datablock
-		//if size is zero, write at 0th index
-		//if size is n, read n entries and check if there is enough space in the block
-			// if there is enough space add entry and write block
-			// else
-				// check if there is sapce to write a deleted entry
-					//write a deleted entry
-				// else
-					//leave it alone, while traversing we should truncate such a tail where data at the end is less than minimum file entry i.e 10 bytes
+	err = currentFolderEntry.Write(fs, sb, allocatedBlockNumber, 0)
+	if err != nil {
+		return nil
+	}
+	err = parentFolderEntry.Write(fs, sb, allocatedBlockNumber, 1)
+	if err != nil {
+		return nil
+	}
+
 	// update that datablock pointer in inode
+	rootInode.DirectBlocks[0] = allocatedBlockNumber
 	// update size in the inode
+	rootInode.Size = 2
+
+	err = rootInode.Write(fs, sb, 0)
+	if err != nil {
+		return err
+	}
 
 	return nil
 }
 
-func blockAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) error{
-	
-	for i := sb.BlockBitmapStart; i < sb.BlockBitmapLength; i++ {
-		bitmapBytes, err := fs.ReadBlocks(i, 1)
-		if err != nil{
-			return err
+func allocateAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) (uint64, error) {
+
+	for blockIndex := sb.BlockBitmapStart; blockIndex < sb.BlockBitmapLength; blockIndex++ {
+		bitmapBytes, err := fs.ReadBlocks(blockIndex, 1)
+		if err != nil {
+			return 0, err
 		}
-		for bitmapBytesIndex := 0; bitmapBytesIndex < sb.BlockSize(); bitmapBytesIndex++ {
-			
-		}	
-	8
+
+		for bitmapBytesIndex := uint32(0); bitmapBytesIndex < sb.BlockSize; bitmapBytesIndex++ {
+			for bitIndex := uint32(0); bitIndex < 8; bitIndex++ {
+				if bitmapBytes[bitmapBytesIndex]&(1<<bitIndex) == 0 {
+					// set the bit to true
+					bitmapBytes[bitmapBytesIndex] = bitmapBytes[bitmapBytesIndex] | (1 << bitIndex)
+					// write the bitmap back to disk
+					err := fs.WriteBlocks(blockIndex, bitmapBytes)
+					if err != nil {
+						return 0, err
+					}
+					// return the bit index
+					return uint64(bitIndex+(bitmapBytesIndex*uint32(8))) + (blockIndex * uint64(sb.BlockSize)), nil
+				}
+			}
+		}
+	}
+	return 0, fmt.Errorf("No room to store the data, all the data blocks are occupied")
 }
 
 func initializeInodeTable(sb *datamodels.SuperBlock, fs *FileSystem) error {
@@ -224,6 +257,59 @@ func calculateSuperBlock(fs *FileSystem) (*datamodels.SuperBlock, error) {
 	sb.TotalInodes = uint64(datamodels.MAX_INODES_SUPPORTED)
 	sb.FreeBlocks = sb.TotalBlocks - occupiedBlocksSoFar
 
-	err := sb.Write(fs)
-	return sb, err
+	// err := sb.Write(fs, datamodels.SUPER_BLOCK_NUMBER)
+	return sb, nil
+}
+
+func validateDevice(fs *FileSystem) error {
+	if fs.device == nil {
+		return fmt.Errorf("device is nil")
+	}
+
+	deviceBlockSize := fs.device.BlockSize()
+	deviceBlockCount := fs.device.BlockCount()
+
+	if deviceBlockSize == 0 {
+		return fmt.Errorf("device block size cannot be zero")
+	}
+
+	if deviceBlockCount == 0 {
+		return fmt.Errorf("device block count cannot be zero")
+	}
+
+	if fs.blockSize == 0 {
+		return fmt.Errorf("filesystem block size cannot be zero")
+	}
+
+	// Filesystem blocks must contain an integral number of device blocks.
+	if fs.blockSize%deviceBlockSize != 0 {
+		return fmt.Errorf(
+			"filesystem block size (%d) must be divisible by device block size (%d)",
+			fs.blockSize, deviceBlockSize,
+		)
+	}
+
+	// Check for uint64 multiplication overflow.
+	if deviceBlockCount > math.MaxUint64/uint64(deviceBlockSize) {
+		return fmt.Errorf("device capacity overflows uint64")
+	}
+
+	deviceCapacity := deviceBlockCount * uint64(deviceBlockSize)
+
+	// Filesystem capacity must contain complete filesystem blocks.
+	if deviceCapacity%uint64(fs.blockSize) != 0 {
+		return fmt.Errorf(
+			"device capacity (%d bytes) is not aligned to filesystem block size (%d)",
+			deviceCapacity, fs.blockSize,
+		)
+	}
+
+	fsBlockCount := deviceCapacity / uint64(fs.blockSize)
+
+	// Need at least a superblock and one additional block.
+	if fsBlockCount <= uint64(datamodels.SUPER_BLOCK_LENGTH) {
+		return fmt.Errorf("device does not have enough space")
+	}
+
+	return nil
 }
