@@ -51,6 +51,12 @@ type blockRegion struct {
 }
 
 func (sb *SuperBlock) Read(fsBlock fileSystemInterface.IfileSystem) error {
+	if fsBlock == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+	if sb == nil {
+		return fmt.Errorf("superblock is nil")
+	}
 	data, err := fsBlock.ReadBlocks(SUPER_BLOCK_NUMBER, SUPER_BLOCK_LENGTH)
 	if err != nil {
 		return err
@@ -112,6 +118,12 @@ func (sb *SuperBlock) Read(fsBlock fileSystemInterface.IfileSystem) error {
 }
 
 func (sb *SuperBlock) Write(fsBlock fileSystemInterface.IfileSystem, blockNumber uint64) error {
+	if fsBlock == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+	if sb == nil {
+		return fmt.Errorf("superblock is nil")
+	}
 	if sb.BlockSize != fsBlock.BlockSize() {
 		return fmt.Errorf("superblock block size mismatch")
 	}
@@ -146,18 +158,24 @@ func (sb *SuperBlock) Write(fsBlock fileSystemInterface.IfileSystem, blockNumber
 }
 
 func (sb *SuperBlock) Validate(fsBlock fileSystemInterface.IfileSystem) error {
+	if fsBlock == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+	if sb == nil {
+		return fmt.Errorf("superblock is nil")
+	}
 	// Basic validation
 	if sb.Version != SUPPORTED_VERSION {
 		return fmt.Errorf("unsupported filesystem version: %d", sb.Version)
 	}
 
+	if sb.BlockSize == 0 {
+		return fmt.Errorf("block size cannot be zero")
+	}
+
 	if sb.BlockSize != fsBlock.BlockSize() {
 		return fmt.Errorf("block size mismatch: superblock=%d, filesystem=%d",
 			sb.BlockSize, fsBlock.BlockSize())
-	}
-
-	if sb.BlockSize == 0 {
-		return fmt.Errorf("block size cannot be zero")
 	}
 
 	if sb.TotalBlocks == 0 {

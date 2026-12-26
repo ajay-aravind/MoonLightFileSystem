@@ -2,6 +2,8 @@ package datamodels
 
 import (
 	"encoding/binary"
+	"fmt"
+	"math"
 
 	"github.com/ajay-aravind/MoonLightFileSystem/fileSystem/fileSystemInterface"
 )
@@ -36,7 +38,39 @@ type Inode struct {
 }
 
 func (in *Inode) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inodeNumber uint32) error {
-
+	if fs == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+	if sb == nil {
+		return fmt.Errorf("superblock is nil")
+	}
+	if sb.InodeSize == 0 {
+		return fmt.Errorf("inode size cannot be zero")
+	}
+	if fs.BlockSize() == 0 {
+		return fmt.Errorf("block size cannot be zero")
+	}
+	if sb.InodeSize < 128 {
+		return fmt.Errorf("inode size is too small: %d", sb.InodeSize)
+	}
+	if fs.BlockSize() < sb.InodeSize {
+		return fmt.Errorf("invalid inode block size: block size %d cannot store inode size %d",
+			fs.BlockSize(), sb.InodeSize)
+	}
+	if uint64(inodeNumber) >= sb.TotalInodes {
+		return fmt.Errorf("inode number %d is outside inode table", inodeNumber)
+	}
+	if uint64(inodeNumber) > math.MaxUint64/uint64(sb.InodeSize) {
+		return fmt.Errorf("inode offset overflows uint64")
+	}
+	inodeOffset := uint64(inodeNumber) * uint64(sb.InodeSize)
+	if sb.InodeTableLength > math.MaxUint64/uint64(fs.BlockSize()) {
+		return fmt.Errorf("inode table capacity overflows uint64")
+	}
+	tableCapacity := sb.InodeTableLength * uint64(fs.BlockSize())
+	if inodeOffset >= tableCapacity {
+		return fmt.Errorf("inode number %d exceeds inode table capacity", inodeNumber)
+	}
 	inodeBytes := make([]byte, sb.InodeSize)
 	// Type      uint8
 	// Flags     uint8
@@ -82,15 +116,24 @@ func (in *Inode) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inode
 	binary.LittleEndian.PutUint64(inodeBytes[112:120], in.DoubleIndirect)
 	binary.LittleEndian.PutUint64(inodeBytes[120:128], in.TripleIndirect)
 
-	inodeBlockBytes := sb.InodeTableStart + uint64((inodeNumber*sb.InodeSize)/fs.BlockSize())
+	inodeBlockBytes := sb.InodeTableStart + ((uint64(inodeNumber) * uint64(sb.InodeSize)) / uint64(fs.BlockSize()))
 
 	inodeData, err := fs.ReadBlocks(inodeBlockBytes, 1)
 	if err != nil {
 		return err
 	}
 
-	inodeIndexStart := ((inodeNumber * sb.InodeSize) % fs.BlockSize()) / sb.InodeSize
-	inodeIndexEnd := inodeIndexStart + sb.InodeSize
+	if uint64(len(inodeData)) < uint64(fs.BlockSize()) {
+		return fmt.Errorf("invalid inode block size: expected %d, got %d", fs.BlockSize(), len(inodeData))
+	}
+
+	inodeIndexStart := (uint64(inodeNumber) * uint64(sb.InodeSize)) % uint64(fs.BlockSize())
+	inodeIndexEnd := inodeIndexStart + uint64(sb.InodeSize)
+
+	if inodeIndexStart > uint64(len(inodeData)) ||
+		inodeIndexEnd > uint64(len(inodeData)) {
+		return fmt.Errorf("inode offset exceeds block size")
+	}
 
 	copy(inodeData[inodeIndexStart:inodeIndexEnd], inodeBytes)
 

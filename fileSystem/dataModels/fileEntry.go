@@ -24,10 +24,30 @@ type FileEntry struct {
 
 func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, blockNumber uint64, existingFilesCount uint64) error {
 	//if size is zero, write at 0th index
-
+	if fs == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+	if sb == nil {
+		return fmt.Errorf("superblock is nil")
+	}
+	if sb.BlockSize == 0 {
+		return fmt.Errorf("block size cannot be zero")
+	}
+	if sb.BlockSize != fs.BlockSize() {
+		return fmt.Errorf("block size mismatch: superblock=%d, filesystem=%d",
+			sb.BlockSize, fs.BlockSize())
+	}
+	if uint64(len(fe.Filename)) != uint64(fe.FilenameSize) {
+		return fmt.Errorf("filename size mismatch: size=%d, filename length=%d",
+			fe.FilenameSize, len(fe.Filename))
+	}
 	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
 	if err != nil {
 		return err
+	}
+	if len(blockBytes) != int(sb.BlockSize) {
+		return fmt.Errorf("invalid data block size: expected %d, got %d",
+			sb.BlockSize, len(blockBytes))
 	}
 
 	//if size is n, read n entries
@@ -35,23 +55,32 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 	for fileNameEndIndex := uint64(0); fileNameEndIndex < existingFilesCount; fileNameEndIndex++ {
 		// if the remaining bytes are less than 10 bytes, we wouldn't have space to add any entry and we certainly
 		// can't add a new entry now
-		if byteOffset+10 < int(sb.BlockSize) {
-			byteOffset += 8 // skip inode bytes
-			fileNameSize := binary.LittleEndian.Uint16(blockBytes[byteOffset : byteOffset+2])
-			byteOffset += 2                 // skil filename size bytes
-			byteOffset += int(fileNameSize) // skip file name bytes
-		} else {
+		if byteOffset+10 > len(blockBytes) {
 			return fmt.Errorf("No space available in this data block")
 		}
+		inodeNumber := binary.LittleEndian.Uint64(blockBytes[byteOffset : byteOffset+8])
+		if inodeNumber == DELETED_INODE_NUMBER {
+			return fmt.Errorf("cannot use a deleted entry to locate existing file entries")
+		}
+		byteOffset += 8 // skip inode bytes
+		if byteOffset+2 > len(blockBytes) {
+			return fmt.Errorf("invalid file entry: truncated filename size")
+		}
+		fileNameSize := binary.LittleEndian.Uint16(blockBytes[byteOffset : byteOffset+2])
+		byteOffset += 2
+		if fileNameSize > uint16(len(blockBytes)-byteOffset) {
+			return fmt.Errorf("invalid file entry: filename exceeds data block")
+		}
+		byteOffset += int(fileNameSize)
 	}
 
 	//check if there is enough space in the block
-	fileEntrySize := 10 + fe.FilenameSize
+	fileEntrySize := 10 + int(fe.FilenameSize)
 	if byteOffset+int(fileEntrySize) <= int(sb.BlockSize) {
 		// if there is enough space add entry and write block
 		fileEntryBytes := make([]byte, fileEntrySize)
-		binary.LittleEndian.AppendUint64(fileEntryBytes[0:8], fe.InodeNumber)
-		binary.LittleEndian.AppendUint16(fileEntryBytes[8:10], fe.FilenameSize)
+		binary.LittleEndian.PutUint64(fileEntryBytes[0:8], fe.InodeNumber)
+		binary.LittleEndian.PutUint16(fileEntryBytes[8:10], fe.FilenameSize)
 		fileNameStartIndex := 10
 		fileNameEndIndex := 10 + fe.FilenameSize
 
@@ -68,8 +97,8 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 		fileEntryBytes := make([]byte, 10+fileNameSize)
 		fileEntrySize := fileNameSize + 10
 
-		binary.LittleEndian.AppendUint64(fileEntryBytes[0:8], DELETED_INODE_NUMBER)
-		binary.LittleEndian.AppendUint16(fileEntryBytes[8:10], uint16(fileNameSize))
+		binary.LittleEndian.PutUint64(fileEntryBytes[0:8], DELETED_INODE_NUMBER)
+		binary.LittleEndian.PutUint16(fileEntryBytes[8:10], uint16(fileNameSize))
 
 		copy(fileEntryBytes[10:(fileNameSize+10)], make([]byte, fileNameSize))
 		copy(blockBytes[byteOffset:(byteOffset+int(fileEntrySize))], fileEntryBytes)
