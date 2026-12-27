@@ -176,20 +176,91 @@ func TestInitializeInodeAndBlockBitmaps(t *testing.T) {
 	}
 }
 
+type allocationTestDevice struct {
+	blockSize  uint32
+	blockCount uint64
+	blocks     map[uint64][]byte
+	readErr    error
+	writeErr   error
+}
+
+func newAllocationTestFS(fsBlockCount uint64) (*FileSystem, *allocationTestDevice) {
+	device := &allocationTestDevice{
+		blockSize:  512,
+		blockCount: fsBlockCount * uint64(BLOCK_SIZE/512),
+		blocks:     make(map[uint64][]byte),
+	}
+	return &FileSystem{
+		device:     device,
+		blockSize:  BLOCK_SIZE,
+		blockCount: fsBlockCount,
+	}, device
+}
+
+func (d *allocationTestDevice) BlockSize() uint32  { return d.blockSize }
+func (d *allocationTestDevice) BlockCount() uint64 { return d.blockCount }
+func (d *allocationTestDevice) Flush() error       { return nil }
+func (d *allocationTestDevice) Close() error       { return nil }
+
+func (d *allocationTestDevice) ReadBlocks(startBlock uint64, count uint32) ([]byte, error) {
+	if d.readErr != nil {
+		return nil, d.readErr
+	}
+	if startBlock+uint64(count) > d.blockCount {
+		return nil, errors.New("read outside mock device")
+	}
+	data := make([]byte, int(count)*int(d.blockSize))
+	for i := uint32(0); i < count; i++ {
+		copy(data[int(i)*int(d.blockSize):], d.blocks[startBlock+uint64(i)])
+	}
+	return data, nil
+}
+
+func (d *allocationTestDevice) WriteBlocks(startBlock uint64, data []byte) error {
+	if d.writeErr != nil {
+		return d.writeErr
+	}
+	if len(data)%int(d.blockSize) != 0 {
+		return errors.New("unaligned write to mock device")
+	}
+	count := uint64(len(data) / int(d.blockSize))
+	if startBlock+count > d.blockCount {
+		return errors.New("write outside mock device")
+	}
+	for i := uint64(0); i < count; i++ {
+		start := int(i) * int(d.blockSize)
+		end := start + int(d.blockSize)
+		d.blocks[startBlock+i] = append([]byte(nil), data[start:end]...)
+	}
+	return nil
+}
+
 func TestAllocateAndGetEmptyDataBlock(t *testing.T) {
-	fs, device := formatTestFS(100000)
+	fs, device := newAllocationTestFS(100000)
 	sb, err := calculateSuperBlock(fs)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	device.readResult = make([]byte, BLOCK_SIZE)
+	if err := initializeBlockBitmap(sb, fs); err != nil {
+		t.Fatalf("initialize block bitmap: %v", err)
+	}
 	block, err := allocateAndGetEmptyDataBlock(fs, sb)
 	if err != nil {
 		t.Fatalf("allocate: %v", err)
 	}
-	if block < sb.DataRegionStart || block >= sb.TotalBlocks-datamodels.BACKUP_SUPER_BLOCK_LENGTH {
-		t.Fatalf("allocated block %d outside data region", block)
+	if block != sb.DataRegionStart {
+		t.Fatalf("allocated block %d, want first free data block %d", block, sb.DataRegionStart)
+	}
+
+	bitmapBlockIndex := sb.BlockBitmapStart + block/(uint64(BLOCK_SIZE)*8)
+	bitmap, err := fs.ReadBlocks(bitmapBlockIndex, 1)
+	if err != nil {
+		t.Fatalf("read updated bitmap: %v", err)
+	}
+	bitIndex := block % (uint64(BLOCK_SIZE) * 8)
+	if bitmap[bitIndex/8]&(1<<(bitIndex%8)) == 0 {
+		t.Fatalf("allocation bit for block %d was not set", block)
 	}
 
 	device.readErr = errors.New("allocation read failed")
@@ -198,12 +269,17 @@ func TestAllocateAndGetEmptyDataBlock(t *testing.T) {
 	}
 
 	device.readErr = nil
-	device.readResult = bytes.Repeat([]byte{0xff}, int(BLOCK_SIZE))
+	fullBitmap := bytes.Repeat([]byte{0xff}, int(sb.BlockBitmapLength*uint64(BLOCK_SIZE)))
+	if err := fs.WriteBlocks(sb.BlockBitmapStart, fullBitmap); err != nil {
+		t.Fatalf("fill bitmap: %v", err)
+	}
 	if _, err := allocateAndGetEmptyDataBlock(fs, sb); err == nil {
 		t.Fatal("expected no-room error")
 	}
 
-	device.readResult = make([]byte, BLOCK_SIZE)
+	if err := initializeBlockBitmap(sb, fs); err != nil {
+		t.Fatalf("reset block bitmap: %v", err)
+	}
 	device.writeErr = errors.New("allocation write failed")
 	if _, err := allocateAndGetEmptyDataBlock(fs, sb); err == nil || !strings.Contains(err.Error(), "allocation write failed") {
 		t.Fatalf("expected allocation write error, got %v", err)
