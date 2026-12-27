@@ -77,7 +77,6 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	if err != nil {
 		return err
 	}
-	var directPointers []uint64
 
 	//create inode for root directory in inode table
 	rootInode := &datamodels.Inode{
@@ -92,7 +91,7 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 		MTime:          time.Now().UnixMilli(),
 		CTime:          time.Now().UnixMilli(),
 		Generation:     0,
-		DirectBlocks:   [6]uint64(directPointers),
+		DirectBlocks:   [6]uint64{},
 		SingleIndirect: 0,
 		DoubleIndirect: 0,
 		TripleIndirect: 0,
@@ -126,11 +125,11 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	// write file entries to the datablock
 	err = currentFolderEntry.Write(fs, sb, allocatedBlockNumber, 0)
 	if err != nil {
-		return nil
+		return err
 	}
 	err = parentFolderEntry.Write(fs, sb, allocatedBlockNumber, 1)
 	if err != nil {
-		return nil
+		return err
 	}
 
 	// update that datablock pointer in inode
@@ -148,7 +147,8 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 
 func allocateAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) (uint64, error) {
 
-	for blockIndex := sb.BlockBitmapStart; blockIndex < sb.BlockBitmapLength; blockIndex++ {
+	bitmapEnd := sb.BlockBitmapStart + sb.BlockBitmapLength
+	for blockIndex := sb.BlockBitmapStart; blockIndex < bitmapEnd; blockIndex++ {
 		bitmapBytes, err := fs.ReadBlocks(blockIndex, 1)
 		if err != nil {
 			return 0, err
@@ -165,7 +165,7 @@ func allocateAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) (ui
 						return 0, err
 					}
 					// return the bit index
-					return uint64(bitIndex+(bitmapBytesIndex*uint32(8))) + (blockIndex * uint64(sb.BlockSize)), nil
+					return uint64(bitIndex+(bitmapBytesIndex*uint32(8))) + ((blockIndex - sb.BlockBitmapStart) * uint64(sb.BlockSize)), nil
 				}
 			}
 		}
@@ -176,7 +176,7 @@ func allocateAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) (ui
 func initializeInodeTable(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	var blockBytes []byte
 	blockBytes = make([]byte, uint64(sb.BlockSize))
-	for i := sb.InodeTableStart; i < sb.InodeTableLength; i++ {
+	for i := sb.InodeTableStart; i < sb.InodeTableStart+sb.InodeTableLength; i++ {
 		err := fs.WriteBlocks(i, blockBytes)
 		if err != nil {
 			return err
@@ -204,19 +204,19 @@ func initializeBlockBitmap(sb *datamodels.SuperBlock, fs *FileSystem) error {
 		bitmapBytes[byteIndex] = bitmapBytes[byteIndex] | (1 << bitIndex)
 	}
 
-	for i := sb.BlockBitmapStart; i < sb.BlockBitmapLength; i++ {
+	for i := sb.BlockBitmapStart; i < sb.BlockBitmapStart+sb.BlockBitmapLength; i++ {
 		byteIndex := i / 8
 		bitIndex := i % 8
 		bitmapBytes[byteIndex] = bitmapBytes[byteIndex] | (1 << bitIndex)
 	}
 
-	for i := sb.InodeBitmapStart; i < sb.InodeBitmapLength; i++ {
+	for i := sb.InodeBitmapStart; i < sb.InodeBitmapStart+sb.InodeBitmapLength; i++ {
 		byteIndex := i / 8
 		bitIndex := i % 8
 		bitmapBytes[byteIndex] = bitmapBytes[byteIndex] | (1 << bitIndex)
 	}
 
-	for i := sb.InodeTableStart; i < sb.InodeTableLength; i++ {
+	for i := sb.InodeTableStart; i < sb.InodeTableStart+sb.InodeTableLength; i++ {
 		byteIndex := i / 8
 		bitIndex := i % 8
 		bitmapBytes[byteIndex] = bitmapBytes[byteIndex] | (1 << bitIndex)
@@ -240,16 +240,24 @@ func calculateSuperBlock(fs *FileSystem) (*datamodels.SuperBlock, error) {
 	sb.Version = 1
 	sb.BlockSize = fs.BlockSize()
 	sb.TotalBlocks = fs.BlockCount()
-	sb.BlockBitmapStart = datamodels.SUPER_BLOCK_NUMBER + uint64(datamodels.SUPER_BLOCK_LENGTH) //1
-	sb.BlockBitmapLength = sb.TotalBlocks / (uint64(sb.BlockSize) * 8)                          // should be 512
+	sb.BlockBitmapStart = datamodels.SUPER_BLOCK_NUMBER + uint64(datamodels.SUPER_BLOCK_LENGTH)
+	bitsPerBlock := uint64(sb.BlockSize) * 8
+	sb.BlockBitmapLength = (sb.TotalBlocks + bitsPerBlock - 1) / bitsPerBlock // integer round up math, if the division has any reminder                       // should be 512
 
-	sb.InodeBitmapStart = sb.BlockBitmapStart + sb.BlockBitmapLength                                                                  // should be 513
-	sb.InodeBitmapLength = uint64(datamodels.MAX_INODES_SUPPORTED / (sb.BlockSize * 8))                                               // should be 32
-	sb.InodeTableStart = sb.InodeBitmapStart + sb.InodeBitmapLength                                                                   // should be 545
-	sb.InodeTableLength = (uint64(datamodels.MAX_INODES_SUPPORTED) * uint64(datamodels.EXPECTED_INODE_SIZE)) / (uint64(sb.BlockSize)) //32768
+	sb.InodeBitmapStart = sb.BlockBitmapStart + sb.BlockBitmapLength
+	inodeBitsPerBlock := uint64(sb.BlockSize) * 8
+	sb.InodeBitmapLength = (uint64(datamodels.MAX_INODES_SUPPORTED) + inodeBitsPerBlock - 1) / inodeBitsPerBlock
+	sb.InodeTableStart = sb.InodeBitmapStart + sb.InodeBitmapLength
+	sb.InodeTableLength = (uint64(datamodels.MAX_INODES_SUPPORTED)*uint64(datamodels.EXPECTED_INODE_SIZE) +
+		uint64(sb.BlockSize) - 1) / uint64(sb.BlockSize)
 
 	sb.DataRegionStart = sb.InodeTableStart + sb.InodeTableLength // should be 545 + 32768 = 33313
 	occupiedBlocksSoFar := (sb.DataRegionStart + datamodels.BACKUP_SUPER_BLOCK_LENGTH)
+
+	if occupiedBlocksSoFar > sb.TotalBlocks {
+		return nil, fmt.Errorf("device does not have enough space")
+	}
+
 	sb.DataRegionLength = sb.TotalBlocks - occupiedBlocksSoFar // 16,743,902
 
 	sb.RootInodeNumber = uint64(datamodels.ROOT_INODE_NUMBER)
@@ -262,6 +270,11 @@ func calculateSuperBlock(fs *FileSystem) (*datamodels.SuperBlock, error) {
 }
 
 func validateDevice(fs *FileSystem) error {
+
+	if fs == nil {
+		return fmt.Errorf("filesystem is nil")
+	}
+
 	if fs.device == nil {
 		return fmt.Errorf("device is nil")
 	}

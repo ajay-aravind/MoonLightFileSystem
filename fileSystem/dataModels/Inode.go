@@ -2,6 +2,8 @@ package datamodels
 
 import (
 	"encoding/binary"
+	"fmt"
+	"math"
 
 	"github.com/ajay-aravind/MoonLightFileSystem/fileSystem/fileSystemInterface"
 )
@@ -36,6 +38,20 @@ type Inode struct {
 }
 
 func (in *Inode) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inodeNumber uint32) error {
+
+	if uint64(inodeNumber) >= sb.TotalInodes {
+		return fmt.Errorf("inode number %d is outside inode table", inodeNumber)
+	}
+	if uint64(inodeNumber) > math.MaxUint64/uint64(sb.InodeSize) {
+		return fmt.Errorf("inode offset overflows uint64")
+	}
+
+	if sb.InodeSize < 128 {
+		return fmt.Errorf("inode size is too small: %d", sb.InodeSize)
+	}
+	if inodeNumber > uint32(sb.InodeTableLength) {
+		return fmt.Errorf("exceeds inode table capacity")
+	}
 
 	inodeBytes := make([]byte, sb.InodeSize)
 	// Type      uint8
@@ -89,7 +105,7 @@ func (in *Inode) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inode
 		return err
 	}
 
-	inodeIndexStart := ((inodeNumber * sb.InodeSize) % fs.BlockSize()) / sb.InodeSize
+	inodeIndexStart := ((inodeNumber * sb.InodeSize) % fs.BlockSize())
 	inodeIndexEnd := inodeIndexStart + sb.InodeSize
 
 	copy(inodeData[inodeIndexStart:inodeIndexEnd], inodeBytes)
