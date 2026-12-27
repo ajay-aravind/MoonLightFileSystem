@@ -141,7 +141,6 @@ func (d *WindowsDevice) ReadBlocks(startBlock uint64, count uint32) ([]byte, err
 	return data, nil
 }
 
-// Writes are deliberately disabled for now.
 func (d *WindowsDevice) WriteBlocks(startBlock uint64, data []byte) error {
 
 	if len(data) == 0 {

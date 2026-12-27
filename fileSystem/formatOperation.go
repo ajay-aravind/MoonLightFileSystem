@@ -165,7 +165,7 @@ func allocateAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) (ui
 						return 0, err
 					}
 					// return the bit index
-					return uint64(bitIndex+(bitmapBytesIndex*uint32(8))) + ((blockIndex - sb.BlockBitmapStart) * uint64(sb.BlockSize)), nil
+					return uint64(bitIndex+(bitmapBytesIndex*uint32(8))) + ((blockIndex - sb.BlockBitmapStart) * uint64(sb.BlockSize) * 8), nil
 				}
 			}
 		}
