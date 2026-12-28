@@ -49,7 +49,7 @@ func TestFileEntryWritePositive(t *testing.T) {
 	fs := &fileEntryMockFS{blockSize: 4096, blockCount: 100}
 	sb := &SuperBlock{BlockSize: 4096}
 
-	first := &FileEntry{InodeNumber: 7, FilenameSize: 1, Filename: []byte(".")}
+	first := &FileEntry{InodeNumber: 7, FileNameSize: 1, Filename: []byte(".")}
 	if err := first.Write(fs, sb, 20, 0); err != nil {
 		t.Fatalf("write first entry: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestFileEntryWritePositive(t *testing.T) {
 		t.Errorf("filename: got %q, want %q", got, ".")
 	}
 
-	second := &FileEntry{InodeNumber: 8, FilenameSize: 2, Filename: []byte("..")}
+	second := &FileEntry{InodeNumber: 8, FileNameSize: 2, Filename: []byte("..")}
 	if err := second.Write(fs, sb, 20, 1); err != nil {
 		t.Fatalf("write second entry: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestFileEntryDeletedEntry(t *testing.T) {
 	sb := &SuperBlock{BlockSize: 32}
 	entry := &FileEntry{
 		InodeNumber:  9,
-		FilenameSize: 23,
+		FileNameSize: 23,
 		Filename:     make([]byte, 23),
 	}
 
@@ -102,7 +102,7 @@ func TestFileEntryDeletedEntry(t *testing.T) {
 func TestFileEntryExactBlockSpace(t *testing.T) {
 	fs := &fileEntryMockFS{blockSize: 11, blockCount: 100}
 	sb := &SuperBlock{BlockSize: 11}
-	entry := &FileEntry{InodeNumber: 1, FilenameSize: 1, Filename: []byte("a")}
+	entry := &FileEntry{InodeNumber: 1, FileNameSize: 1, Filename: []byte("a")}
 	if err := entry.Write(fs, sb, 0, 0); err != nil {
 		t.Fatalf("exact fit should succeed: %v", err)
 	}
@@ -119,9 +119,9 @@ func TestFileEntryWriteErrors(t *testing.T) {
 		{name: "nil superblock", entry: &FileEntry{}, want: "superblock is nil"},
 		{name: "zero block size", setup: func(fs *fileEntryMockFS, sb *SuperBlock, _ *FileEntry) { sb.BlockSize = 0 }, entry: &FileEntry{}, want: "block size cannot be zero"},
 		{name: "block size mismatch", setup: func(fs *fileEntryMockFS, sb *SuperBlock, _ *FileEntry) { sb.BlockSize = 128 }, entry: &FileEntry{}, want: "block size mismatch"},
-		{name: "filename size mismatch", entry: &FileEntry{FilenameSize: 3, Filename: []byte("ab")}, want: "filename size mismatch"},
+		{name: "filename size mismatch", entry: &FileEntry{FileNameSize: 3, Filename: []byte("ab")}, want: "filename size mismatch"},
 		{name: "read failure", setup: func(fs *fileEntryMockFS, _ *SuperBlock, _ *FileEntry) { fs.readErr = errors.New("entry read failed") }, entry: &FileEntry{}, want: "entry read failed"},
-		{name: "write failure", setup: func(fs *fileEntryMockFS, _ *SuperBlock, _ *FileEntry) { fs.writeErr = errors.New("entry write failed") }, entry: &FileEntry{FilenameSize: 1, Filename: []byte("a")}, want: "entry write failed"},
+		{name: "write failure", setup: func(fs *fileEntryMockFS, _ *SuperBlock, _ *FileEntry) { fs.writeErr = errors.New("entry write failed") }, entry: &FileEntry{FileNameSize: 1, Filename: []byte("a")}, want: "entry write failed"},
 		{name: "no block header space", setup: func(fs *fileEntryMockFS, sb *SuperBlock, _ *FileEntry) {
 			fs.blockSize = 9
 			fs.data = make([]byte, 9)
@@ -158,7 +158,7 @@ func TestFileEntryExistingCountValidation(t *testing.T) {
 		binary.LittleEndian.PutUint64(fs.data[0:8], 1)
 		binary.LittleEndian.PutUint16(fs.data[8:10], 5000)
 		sb := &SuperBlock{BlockSize: 4096}
-		err := (&FileEntry{FilenameSize: 1, Filename: []byte("a")}).Write(fs, sb, 0, 1)
+		err := (&FileEntry{FileNameSize: 1, Filename: []byte("a")}).Write(fs, sb, 0, 1)
 		if err == nil || !strings.Contains(err.Error(), "Not enough space to add the fileEntry") {
 			t.Fatalf("expected space bounds error, got %v", err)
 		}

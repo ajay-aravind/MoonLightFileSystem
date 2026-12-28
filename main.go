@@ -5,8 +5,88 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/ajay-aravind/MoonLightFileSystem/fileSystem"
 	"github.com/ajay-aravind/MoonLightFileSystem/fileSystem/blockdevice"
+	datamodels "github.com/ajay-aravind/MoonLightFileSystem/fileSystem/dataModels"
 )
+
+const (
+	TEST_DISK_NUMBER = 2
+)
+
+func main() {
+	// FormatTest()
+	ReadFileSystemLayout()
+
+}
+
+func FormatTest() {
+	disk, err := blockdevice.OpenWindowsDisk(TEST_DISK_NUMBER)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer disk.Close()
+	fs, err := fileSystem.InitializeFileSystemBlock()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	err = fileSystem.Format(fs)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	sp := &datamodels.SuperBlock{}
+	err = sp.Read(fs)
+	if err != nil {
+		log.Fatal(err)
+	} else {
+		sp.Print()
+	}
+}
+
+// disk should already be formatted
+func ReadFileSystemLayout() {
+	disk, err := blockdevice.OpenWindowsDisk(TEST_DISK_NUMBER)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer disk.Close()
+
+	fs, err := fileSystem.InitializeFileSystemBlock()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	sp := &datamodels.SuperBlock{}
+	err = sp.Read(fs)
+	if err != nil {
+		log.Fatal(err)
+	} else {
+		sp.Print()
+	}
+
+	// fileSystem.PrintInodeBitmap(fs, sp)
+	// fileSystem.PrintBlockBitmap(fs, sp)
+	in := &datamodels.Inode{}
+	in.Read(fs, sp, 0)
+	in.Print()
+
+	fe := &datamodels.FileEntry{}
+	err = fe.Read(fs, sp, 33313, []byte("."))
+
+	if err != nil {
+		log.Fatal(err)
+	}
+	fe.Print()
+
+	err = fe.Read(fs, sp, 33313, []byte(".."))
+
+	if err != nil {
+		log.Fatal(err)
+	}
+	fe.Print()
+}
 
 func WriteTestDisk() {
 	disk, err := blockdevice.OpenWindowsDisk(2)

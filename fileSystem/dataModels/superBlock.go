@@ -267,3 +267,18 @@ func (sb *SuperBlock) WriteBackup(fsBlock fileSystemInterface.IfileSystem) error
 	backUpSuperBlockIndex := lastBlockIndex - BACKUP_SUPER_BLOCK_LENGTH
 	return sb.Write(fsBlock, backUpSuperBlockIndex)
 }
+
+func (sb *SuperBlock) Print() {
+	if sb == nil {
+		fmt.Println("SuperBlock: <nil>")
+		return
+	}
+	fmt.Printf("SuperBlock: {Magic: % x,\n Version: %d,\n BlockSize: %d,\n TotalBlocks: %d,\n FreeBlocks: %d,\n "+
+		"BlockBitmapStart: %d,\n BlockBitmapLength: %d,\n InodeBitmapStart: %d,\n InodeBitmapLength: %d,\n "+
+		"InodeTableStart: %d,\n InodeTableLength: %d,\n DataRegionStart: %d,\n DataRegionLength: %d,\n "+
+		"RootInodeNumber: %d,\n InodeSize: %d,\n TotalInodes: %d}\n",
+		sb.Magic, sb.Version, sb.BlockSize, sb.TotalBlocks, sb.FreeBlocks,
+		sb.BlockBitmapStart, sb.BlockBitmapLength, sb.InodeBitmapStart, sb.InodeBitmapLength,
+		sb.InodeTableStart, sb.InodeTableLength, sb.DataRegionStart, sb.DataRegionLength,
+		sb.RootInodeNumber, sb.InodeSize, sb.TotalInodes)
+}

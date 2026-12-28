@@ -1,6 +1,7 @@
 package datamodels
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 
@@ -18,7 +19,7 @@ const (
 // file entry in directory
 type FileEntry struct {
 	InodeNumber  uint64 // 8 bytes
-	FilenameSize uint16 // 2 bytes
+	FileNameSize uint16 // 2 bytes
 	Filename     []byte
 }
 
@@ -37,9 +38,9 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 		return fmt.Errorf("block size mismatch: superblock=%d, filesystem=%d",
 			sb.BlockSize, fs.BlockSize())
 	}
-	if uint64(len(fe.Filename)) != uint64(fe.FilenameSize) {
+	if uint64(len(fe.Filename)) != uint64(fe.FileNameSize) {
 		return fmt.Errorf("filename size mismatch: size=%d, filename length=%d",
-			fe.FilenameSize, len(fe.Filename))
+			fe.FileNameSize, len(fe.Filename))
 	}
 
 	//if size is zero, write at 0th index
@@ -65,14 +66,14 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 	}
 
 	//check if there is enough space in the block
-	fileEntrySize := 10 + fe.FilenameSize
+	fileEntrySize := 10 + fe.FileNameSize
 	if byteOffset+int(fileEntrySize) <= int(sb.BlockSize) {
 		// if there is enough space add entry and write block
 		fileEntryBytes := make([]byte, fileEntrySize)
 		binary.LittleEndian.PutUint64(fileEntryBytes[0:8], fe.InodeNumber)
-		binary.LittleEndian.PutUint16(fileEntryBytes[8:10], fe.FilenameSize)
+		binary.LittleEndian.PutUint16(fileEntryBytes[8:10], fe.FileNameSize)
 		fileNameStartIndex := 10
-		fileNameEndIndex := 10 + fe.FilenameSize
+		fileNameEndIndex := 10 + fe.FileNameSize
 
 		copy(fileEntryBytes[fileNameStartIndex:fileNameEndIndex], fe.Filename)
 		copy(blockBytes[byteOffset:(byteOffset+int(fileEntrySize))], fileEntryBytes)
@@ -102,4 +103,46 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 		return fmt.Errorf("Not enough space to add the fileEntry")
 	}
 	return nil
+}
+
+func (fe *FileEntry) Read(fs fileSystemInterface.IfileSystem, sb *SuperBlock, blockNumber uint64, fileName []byte) error {
+	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
+	if err != nil {
+		return err
+	}
+
+	//if size is n, read n entries
+	byteOffset := 0
+	for {
+		// if the remaining bytes are less than 10 bytes, we wouldn't have space to add any entry and we certainly
+		// can't add a new entry now
+		if byteOffset+10 < int(sb.BlockSize) {
+			inodeNumber := binary.LittleEndian.Uint64(blockBytes[byteOffset : byteOffset+8])
+			byteOffset += 8
+			fileNameSize := binary.LittleEndian.Uint16(blockBytes[byteOffset : byteOffset+2])
+			byteOffset += 2
+			fileNameBytes := blockBytes[byteOffset : byteOffset+int(fileNameSize)]
+			if bytes.Equal(fileNameBytes, fileName) {
+				fe.InodeNumber = inodeNumber
+				fe.FileNameSize = fileNameSize
+				fe.Filename = fileNameBytes
+				break
+			} else {
+				byteOffset += int(fileNameSize)
+			}
+		} else {
+			return fmt.Errorf("File entry not found in the datablock")
+		}
+	}
+	return nil
+}
+
+// Print writes the file entry fields to standard output for debugging.
+func (fe *FileEntry) Print() {
+	if fe == nil {
+		fmt.Println("FileEntry: <nil>")
+		return
+	}
+	fmt.Printf("FileEntry: {InodeNumber: %d,\n FilenameSize: %d,\n Filename: %q,\n FilenameBytes: % x}\n",
+		fe.InodeNumber, fe.FileNameSize, fe.Filename, fe.Filename)
 }

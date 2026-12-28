@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/ajay-aravind/MoonLightFileSystem/fileSystem/fileSystemInterface"
 )
@@ -98,9 +99,9 @@ func (in *Inode) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inode
 	binary.LittleEndian.PutUint64(inodeBytes[112:120], in.DoubleIndirect)
 	binary.LittleEndian.PutUint64(inodeBytes[120:128], in.TripleIndirect)
 
-	inodeBlockBytes := sb.InodeTableStart + uint64((inodeNumber*sb.InodeSize)/fs.BlockSize())
+	inodeBlockNumber := sb.InodeTableStart + uint64((inodeNumber*sb.InodeSize)/fs.BlockSize())
 
-	inodeData, err := fs.ReadBlocks(inodeBlockBytes, 1)
+	inodeData, err := fs.ReadBlocks(inodeBlockNumber, 1)
 	if err != nil {
 		return err
 	}
@@ -110,11 +111,78 @@ func (in *Inode) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inode
 
 	copy(inodeData[inodeIndexStart:inodeIndexEnd], inodeBytes)
 
-	err = fs.WriteBlocks(inodeBlockBytes, inodeData)
+	err = fs.WriteBlocks(inodeBlockNumber, inodeData)
 
 	if err != nil {
 		return err
 	}
 
 	return nil
+}
+
+func (in *Inode) Read(fs fileSystemInterface.IfileSystem, sb *SuperBlock, inodeNumber uint32) error {
+	inodeBlockNumber := sb.InodeTableStart + uint64((inodeNumber*sb.InodeSize)/fs.BlockSize())
+
+	inodeBlockData, err := fs.ReadBlocks(inodeBlockNumber, 1)
+	if err != nil {
+		return err
+	}
+
+	inodeIndexStart := ((inodeNumber * sb.InodeSize) % fs.BlockSize())
+
+	in.Type = inodeBlockData[inodeIndexStart]
+	in.Flags = inodeBlockData[inodeIndexStart+1]
+	in.Mode = binary.LittleEndian.Uint16(inodeBlockData[inodeIndexStart+2 : inodeIndexStart+4])
+	in.UID = binary.LittleEndian.Uint32(inodeBlockData[inodeIndexStart+4 : inodeIndexStart+8])
+	in.GID = binary.LittleEndian.Uint32(inodeBlockData[inodeIndexStart+8 : inodeIndexStart+12])
+	in.LinkCount = binary.LittleEndian.Uint32(inodeBlockData[inodeIndexStart+12 : inodeIndexStart+16])
+	in.Size = binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+16 : inodeIndexStart+24])
+	in.ATime = int64(binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+24 : inodeIndexStart+32]))
+	in.MTime = int64(binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+32 : inodeIndexStart+40]))
+	in.CTime = int64(binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+40 : inodeIndexStart+48]))
+	in.Generation = binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+48 : inodeIndexStart+56])
+
+	for i := 0; i < 6; i++ {
+		startIndex := int(inodeIndexStart) + 56 + (8 * i)
+		endIndex := startIndex + 8
+		in.DirectBlocks[i] = binary.LittleEndian.Uint64(inodeBlockData[startIndex:endIndex])
+	}
+
+	in.SingleIndirect = binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+104 : inodeIndexStart+112])
+	in.DoubleIndirect = binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+112 : inodeIndexStart+120])
+	in.TripleIndirect = binary.LittleEndian.Uint64(inodeBlockData[inodeIndexStart+120 : inodeIndexStart+128])
+	return nil
+}
+
+// Print writes the inode fields to standard output for debugging.
+func (in *Inode) Print() {
+	if in == nil {
+		fmt.Println("Inode: <nil>")
+		return
+	}
+	inodeType := "Unknown"
+	switch in.Type {
+	case 1:
+		inodeType = "File"
+	case 2:
+		inodeType = "Directory"
+	}
+
+	fmt.Printf("Inode: {\n")
+	fmt.Printf("  Type: %s,\n", inodeType)
+	fmt.Printf("  Flags: %d,\n", in.Flags)
+	fmt.Printf("  Mode: %d,\n", in.Mode)
+	fmt.Printf("  UID: %d,\n", in.UID)
+	fmt.Printf("  GID: %d,\n", in.GID)
+	fmt.Printf("  LinkCount: %d,\n", in.LinkCount)
+	fmt.Printf("  Size: %d,\n", in.Size)
+	fmt.Printf("  ATime: %s,\n", time.UnixMilli(in.ATime).Format(time.RFC3339))
+	fmt.Printf("  MTime: %s,\n", time.UnixMilli(in.MTime).Format(time.RFC3339))
+	fmt.Printf("  CTime: %s,\n", time.UnixMilli(in.CTime).Format(time.RFC3339))
+	fmt.Printf("  Generation: %d,\n", in.Generation)
+	fmt.Printf("  DirectBlocks: %v,\n", in.DirectBlocks)
+	fmt.Printf("  SingleIndirect: %d,\n", in.SingleIndirect)
+	fmt.Printf("  DoubleIndirect: %d,\n", in.DoubleIndirect)
+	fmt.Printf("  TripleIndirect: %d\n", in.TripleIndirect)
+	fmt.Println("}")
 }

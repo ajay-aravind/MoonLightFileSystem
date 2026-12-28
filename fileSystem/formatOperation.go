@@ -10,52 +10,63 @@ import (
 
 func Format(fs *FileSystem) error {
 
+	fmt.Println("starting validating the disk")
 	// 1. Validate device properties.
 	err := validateDevice(fs)
 	if err != nil {
 		return err
 	}
+
+	fmt.Println("calculating superblock")
 	// 2. Calculate filesystem layout.
 	sb, err := calculateSuperBlock(fs)
 	if err != nil {
 		return err
 	}
 
+	fmt.Println("intializing block bitmap")
 	// 3. Initialize block bitmap.
 	if err := initializeBlockBitmap(sb, fs); err != nil {
 		return err
 	}
 
+	fmt.Println("intializing inode bitmap")
 	// 4. Initialize inode bitmap.
 	if err := initializeInodeBitmap(sb, fs); err != nil {
 		return err
 	}
 
+	fmt.Println("intializing inode table")
 	// 5. Initialize inode table.
 	if err := initializeInodeTable(sb, fs); err != nil {
 		return err
 	}
 
+	fmt.Println("intializing root directory")
 	// 6. Initialize root directory.
 	if err := initializeRootDirectory(sb, fs); err != nil {
 		return err
 	}
 
+	fmt.Println("validating super block")
 	// 7. Validate superblock.
 	if err := sb.Validate(fs); err != nil {
 		return err
 	}
 
+	fmt.Println("writing backup super block")
 	// 8. Write backup superblock.
 	if err := sb.WriteBackup(fs); err != nil {
 		return err
 	}
 
+	fmt.Println("writing primary super block")
 	// 9. Write primary superblock.
 	if err := sb.Write(fs, datamodels.SUPER_BLOCK_NUMBER); err != nil {
 		return err
 	}
 
+	fmt.Println("flusing all writes")
 	// 10. Flush all writes.
 	if err := fs.Flush(); err != nil {
 		return err
@@ -105,13 +116,13 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	// create . and .. file entries in the datablock
 	currentFolderEntry := &datamodels.FileEntry{
 		InodeNumber:  0,
-		FilenameSize: datamodels.CURRENT_FOLDER_NAME_SIZE,
+		FileNameSize: datamodels.CURRENT_FOLDER_NAME_SIZE,
 		Filename:     []byte(datamodels.CURRENT_FOLDER_NAME),
 	}
 
 	parentFolderEntry := &datamodels.FileEntry{
 		InodeNumber:  0,
-		FilenameSize: datamodels.PARENT_FOLDER_NAME_SIZE,
+		FileNameSize: datamodels.PARENT_FOLDER_NAME_SIZE,
 		Filename:     []byte(datamodels.PARENT_FOLDER_NAME),
 	}
 
