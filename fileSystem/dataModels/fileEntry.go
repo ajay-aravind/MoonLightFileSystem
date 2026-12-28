@@ -23,7 +23,7 @@ type FileEntry struct {
 	Filename     []byte
 }
 
-func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, blockNumber uint64, existingFilesCount uint64) error {
+func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, dataBlockNumber uint64, existingFilesCount uint64) error {
 
 	if fs == nil {
 		return fmt.Errorf("filesystem is nil")
@@ -45,7 +45,7 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 
 	//if size is zero, write at 0th index
 
-	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
+	blockBytes, err := fs.ReadBlocks(dataBlockNumber, 1)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 
 		copy(fileEntryBytes[fileNameStartIndex:fileNameEndIndex], fe.Filename)
 		copy(blockBytes[byteOffset:(byteOffset+int(fileEntrySize))], fileEntryBytes)
-		err := fs.WriteBlocks(blockNumber, blockBytes)
+		err := fs.WriteBlocks(dataBlockNumber, blockBytes)
 		if err != nil {
 			return err
 		}
@@ -93,7 +93,7 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, b
 
 		copy(fileEntryBytes[10:(fileNameSize+10)], make([]byte, fileNameSize))
 		copy(blockBytes[byteOffset:(byteOffset+int(fileEntrySize))], fileEntryBytes)
-		err := fs.WriteBlocks(blockNumber, blockBytes)
+		err := fs.WriteBlocks(dataBlockNumber, blockBytes)
 		if err != nil {
 			return err
 		}

@@ -77,14 +77,14 @@ func Format(fs *FileSystem) error {
 
 func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	//mark inode 0 occupied in inodebitmap
-	bitmapBlock, err := fs.ReadBlocks(sb.InodeBitmapStart, 1)
+	inodeBitmapBlock, err := fs.ReadBlocks(sb.InodeBitmapStart, 1)
 	if err != nil {
 		return err
 	}
 
 	// set least significant bit as 1, marking 0th inode as filled
-	bitmapBlock[0] = bitmapBlock[0] | 1
-	err = fs.WriteBlocks(sb.InodeBitmapStart, bitmapBlock)
+	inodeBitmapBlock[0] = inodeBitmapBlock[0] | 1
+	err = fs.WriteBlocks(sb.InodeBitmapStart, inodeBitmapBlock)
 	if err != nil {
 		return err
 	}

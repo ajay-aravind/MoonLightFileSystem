@@ -16,8 +16,44 @@ const (
 
 func main() {
 	// FormatTest()
-	ReadFileSystemLayout()
+	// ReadFileSystemLayout()
+	fileCreateTest()
 
+}
+
+func fileCreateTest() {
+	disk, err := blockdevice.OpenWindowsDisk(TEST_DISK_NUMBER)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer disk.Close()
+
+	fs, err := fileSystem.InitializeFileSystemBlock()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	sp := &datamodels.SuperBlock{}
+	err = sp.Read(fs)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// dr := &fileSystem.Directory{
+	// 	Fs: fs,
+	// 	Sb: sp,
+	// }
+
+	//dr.CreateFile("happy.txt", datamodels.INODE_TYPE_FILE)
+
+	fe := &datamodels.FileEntry{}
+	err = fe.Read(fs, sp, 33313, []byte("happy.txt"))
+
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fe.Print()
 }
 
 func FormatTest() {
