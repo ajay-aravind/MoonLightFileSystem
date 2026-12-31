@@ -105,7 +105,7 @@ func (fe *FileEntry) Write(fs fileSystemInterface.IfileSystem, sb *SuperBlock, d
 	return nil
 }
 
-func (fe *FileEntry) Read(fs fileSystemInterface.IfileSystem, sb *SuperBlock, blockNumber uint64, fileName []byte) error {
+func (fe *FileEntry) Read(fs fileSystemInterface.IfileSystem, blockNumber uint64, fileName []byte) error {
 	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
 	if err != nil {
 		return err
@@ -116,7 +116,7 @@ func (fe *FileEntry) Read(fs fileSystemInterface.IfileSystem, sb *SuperBlock, bl
 	for {
 		// if the remaining bytes are less than 10 bytes, we wouldn't have space to add any entry and we certainly
 		// can't add a new entry now
-		if byteOffset+10 < int(sb.BlockSize) {
+		if byteOffset+10 < int(fs.BlockSize()) {
 			inodeNumber := binary.LittleEndian.Uint64(blockBytes[byteOffset : byteOffset+8])
 			byteOffset += 8
 			fileNameSize := binary.LittleEndian.Uint16(blockBytes[byteOffset : byteOffset+2])
@@ -135,6 +135,69 @@ func (fe *FileEntry) Read(fs fileSystemInterface.IfileSystem, sb *SuperBlock, bl
 		}
 	}
 	return nil
+}
+
+func ReadAllFileEntriesInBlock(fs fileSystemInterface.IfileSystem, blockNumber uint64, totalFiles uint32, filesSoFar uint32) ([]*FileEntry, error) {
+
+	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
+	if err != nil {
+		return nil, err
+	}
+	var fileEntries []*FileEntry
+
+	byteOffset := 0
+	for {
+		// if the remaining bytes are less than 10 bytes, we wouldn't have space to add an entry
+		if byteOffset+10 < int(fs.BlockSize()) && filesSoFar < totalFiles {
+			inodeNumber := binary.LittleEndian.Uint64(blockBytes[byteOffset : byteOffset+8])
+			byteOffset += 8
+			fileNameSize := binary.LittleEndian.Uint16(blockBytes[byteOffset : byteOffset+2])
+			byteOffset += 2
+			fileNameBytes := blockBytes[byteOffset : byteOffset+int(fileNameSize)]
+			if inodeNumber != DELETED_INODE_NUMBER {
+				fe := &FileEntry{}
+				fe.InodeNumber = inodeNumber
+				fe.FileNameSize = fileNameSize
+				fe.Filename = fileNameBytes
+				fileEntries = append(fileEntries, fe)
+				filesSoFar++
+			}
+			byteOffset += int(fileNameSize)
+		} else {
+			break
+		}
+	}
+	return fileEntries, nil
+}
+
+func RemoveFileEntry(fs fileSystemInterface.IfileSystem, fileName []byte, blockNumber uint64, totalFiles uint32) (bool, error) {
+	blockBytes, err := fs.ReadBlocks(blockNumber, 1)
+	if err != nil {
+		return false, err
+	}
+
+	byteOffset := 0
+	fileCount := uint32(0)
+	for {
+		// if the remaining bytes are less than 10 bytes, we wouldn't have space to add any entry
+		if byteOffset+10 < int(fs.BlockSize()) && fileCount < totalFiles {
+			inodeNumber := binary.LittleEndian.Uint64(blockBytes[byteOffset : byteOffset+8])
+			byteOffset += 8
+			fileNameSize := binary.LittleEndian.Uint16(blockBytes[byteOffset : byteOffset+2])
+			byteOffset += 2
+			fileNameBytes := blockBytes[byteOffset : byteOffset+int(fileNameSize)]
+			if bytes.Equal(fileNameBytes, fileName) && inodeNumber != DELETED_INODE_NUMBER {
+				binary.LittleEndian.PutUint64(blockBytes[byteOffset-10:byteOffset-2], DELETED_INODE_NUMBER)
+				fs.WriteBlocks(blockNumber, blockBytes)
+				return true, nil
+			} else {
+				byteOffset += int(fileNameSize)
+			}
+			fileCount++
+		} else {
+			return false, fmt.Errorf("File entry not found in the datablock")
+		}
+	}
 }
 
 // Print writes the file entry fields to standard output for debugging.

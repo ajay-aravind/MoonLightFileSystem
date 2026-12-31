@@ -26,9 +26,9 @@ type Inode struct {
 
 	Size uint64 //gives us the size of file or no of files entries in directory
 
-	ATime int64
-	MTime int64
-	CTime int64
+	ATime int64 //Access time; When the file content was last accessed
+	MTime int64 //Modification Time; When the file content was last modified
+	CTime int64 //Creation Time; When the Inode is created
 
 	Generation uint64
 

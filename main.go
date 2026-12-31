@@ -17,11 +17,11 @@ const (
 func main() {
 	// FormatTest()
 	// ReadFileSystemLayout()
-	fileCreateTest()
+	fileCrudTest()
 
 }
 
-func fileCreateTest() {
+func fileCrudTest() {
 	disk, err := blockdevice.OpenWindowsDisk(TEST_DISK_NUMBER)
 	if err != nil {
 		log.Fatal(err)
@@ -39,21 +39,28 @@ func fileCreateTest() {
 		log.Fatal(err)
 	}
 
-	// dr := &fileSystem.Directory{
-	// 	Fs: fs,
-	// 	Sb: sp,
-	// }
+	dr := &fileSystem.Directory{
+		Fs: fs,
+		Sb: sp,
+	}
 
-	//dr.CreateFile("happy.txt", datamodels.INODE_TYPE_FILE)
-
-	fe := &datamodels.FileEntry{}
-	err = fe.Read(fs, sp, 33313, []byte("happy.txt"))
+	// dr.CreateFile("life.go", datamodels.INODE_TYPE_FILE)
+	// dr.CreateFile("detach.doc", datamodels.INODE_TYPE_FILE)
+	files, err := dr.ListDirectoryFiles("/")
+	for _, file := range files {
+		file.Print()
+	}
+	// dr.CreateFile("test.doc", datamodels.INODE_TYPE_FILE)
+	_, err = dr.DeleteFile("happy.txt")
 
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	fe.Print()
+	files, err = dr.ListDirectoryFiles("/")
+	for _, file := range files {
+		file.Print()
+	}
 }
 
 func FormatTest() {
@@ -109,14 +116,14 @@ func ReadFileSystemLayout() {
 	in.Print()
 
 	fe := &datamodels.FileEntry{}
-	err = fe.Read(fs, sp, 33313, []byte("."))
+	err = fe.Read(fs, 33313, []byte("."))
 
 	if err != nil {
 		log.Fatal(err)
 	}
 	fe.Print()
 
-	err = fe.Read(fs, sp, 33313, []byte(".."))
+	err = fe.Read(fs, 33313, []byte(".."))
 
 	if err != nil {
 		log.Fatal(err)

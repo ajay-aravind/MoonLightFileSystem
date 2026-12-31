@@ -25,7 +25,7 @@ func (dr *Directory) CreateFile(path string, Type uint8) (bool, error) {
 
 	validateFilename(path)
 	//todo find inode number from the path
-	directoryEntry := &datamodels.FileEntry{
+	fileEntry := &datamodels.FileEntry{
 		InodeNumber:  1,
 		FileNameSize: uint16(len(path)),
 		Filename:     []byte(path),
@@ -43,7 +43,7 @@ func (dr *Directory) CreateFile(path string, Type uint8) (bool, error) {
 	dataBlockNumber := directoryInode.DirectBlocks[0]
 	fmt.Println("datablocknumber:", dataBlockNumber)
 
-	err = directoryEntry.Write(dr.Fs, dr.Sb, dataBlockNumber, directoryInode.Size)
+	err = fileEntry.Write(dr.Fs, dr.Sb, dataBlockNumber, directoryInode.Size)
 	if err != nil {
 		return false, err
 	}
@@ -57,26 +57,95 @@ func (dr *Directory) CreateFile(path string, Type uint8) (bool, error) {
 	return true, nil
 }
 
-// // used to open file for reading/writing
-func OpenFile(path string) (IFileHandler, error) {
-	return nil, nil
-}
+func (dr *Directory) DeleteFile(path string) (bool, error) {
 
-func DeleteFile(path string) (bool, error) {
+	//find file inode
+	// get it's parent inode
+	directoryInode := &datamodels.Inode{}
+	err := directoryInode.Read(dr.Fs, dr.Sb, 0)
+	if err != nil {
+		return false, err
+	}
+
+	directoryInode.Print()
+	// remove file entry
+	isFileEntryDeleted, err := datamodels.RemoveFileEntry(dr.Fs, []byte(path), directoryInode.DirectBlocks[0], uint32(directoryInode.Size))
+	if err != nil {
+		return isFileEntryDeleted, err
+	}
+
+	// decrease size
+	directoryInode.Size -= 1
+	directoryInode.Write(dr.Fs, dr.Sb, 0)
+	// free up inode in inode bitmap
+	// todo: do it after inode is allocated
+	// free up it's blocks in block bitmap
+	//todo: do it after block is allocated for file
+	//optional: zero all the datablocks and inode
 	return false, nil
 }
 
 // // used to get file/directory metadata
 // // fails if path doesn't exist
-func GetFile(path string) (*FileMetadata, error) {
+func GetFile(path string) (*datamodels.FileMetadata, error) {
 	return nil, nil
 }
 
 // // used to get list files exists in the directory
 // // fails if path doesn't exist
 // // fails if path is a file
-func ListDirectoryFiles(path string) ([]*FileMetadata, error) {
-	return nil, nil
+func (dr *Directory) ListDirectoryFiles(path string) ([]*datamodels.FileMetadata, error) {
+
+	//todo: do path resolution
+	directoryInode := &datamodels.Inode{}
+	err := directoryInode.Read(dr.Fs, dr.Sb, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	directoryInode.Print()
+
+	//todo: retry with next datablock if the first one is filled
+	var fileEntries []*datamodels.FileEntry
+	dataBlockNumber := 0
+
+	//todo: we are still looking for direct data blocks for file entries
+	for fileCount := uint64(0); fileCount < directoryInode.Size; {
+		fmt.Println("datablocknumber:", dataBlockNumber)
+		fileEntriesOfSingleBlock, err := datamodels.ReadAllFileEntriesInBlock(dr.Fs, directoryInode.DirectBlocks[dataBlockNumber], uint32(directoryInode.Size), 0)
+		if err != nil {
+			return nil, err
+		}
+		fileEntries = append(fileEntries, fileEntriesOfSingleBlock...)
+		fileCount += uint64(len(fileEntriesOfSingleBlock))
+		dataBlockNumber += 1
+	}
+
+	var inodeList []*datamodels.Inode
+	var fileMetadaList []*datamodels.FileMetadata
+
+	for _, fileEntry := range fileEntries {
+		inode := &datamodels.Inode{}
+		err = inode.Read(dr.Fs, dr.Sb, uint32(fileEntry.InodeNumber))
+		if err != nil {
+			return nil, err
+		}
+		inodeList = append(inodeList, inode)
+		fileMetada := &datamodels.FileMetadata{
+			Name:         string(fileEntry.Filename),
+			Path:         string(fileEntry.Filename),
+			Size:         inode.Size,
+			LastModified: inode.MTime,
+			Created:      inode.CTime,
+			Type:         inode.Type,
+			Flags:        inode.Flags,
+			Mode:         inode.Mode,
+		}
+
+		fileMetadaList = append(fileMetadaList, fileMetada)
+	}
+
+	return fileMetadaList, nil
 }
 
 func validateFilename(name string) error {
