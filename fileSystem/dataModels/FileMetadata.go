@@ -20,9 +20,9 @@ func (metadata *FileMetadata) Print() {
 	var fileType string
 
 	switch metadata.Type {
-	case 1:
-		fileType = "Directory"
 	case 2:
+		fileType = "Directory"
+	case 1:
 		fileType = "File"
 	default:
 		fileType = "Unknown"

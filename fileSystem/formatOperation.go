@@ -156,34 +156,6 @@ func initializeRootDirectory(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	return nil
 }
 
-func allocateAndGetEmptyDataBlock(fs *FileSystem, sb *datamodels.SuperBlock) (uint64, error) {
-
-	bitmapEnd := sb.BlockBitmapStart + sb.BlockBitmapLength
-	for blockIndex := sb.BlockBitmapStart; blockIndex < bitmapEnd; blockIndex++ {
-		bitmapBytes, err := fs.ReadBlocks(blockIndex, 1)
-		if err != nil {
-			return 0, err
-		}
-
-		for bitmapBytesIndex := uint32(0); bitmapBytesIndex < sb.BlockSize; bitmapBytesIndex++ {
-			for bitIndex := uint32(0); bitIndex < 8; bitIndex++ {
-				if bitmapBytes[bitmapBytesIndex]&(1<<bitIndex) == 0 {
-					// set the bit to true
-					bitmapBytes[bitmapBytesIndex] = bitmapBytes[bitmapBytesIndex] | (1 << bitIndex)
-					// write the bitmap back to disk
-					err := fs.WriteBlocks(blockIndex, bitmapBytes)
-					if err != nil {
-						return 0, err
-					}
-					// return the bit index
-					return uint64(bitIndex+(bitmapBytesIndex*uint32(8))) + ((blockIndex - sb.BlockBitmapStart) * uint64(sb.BlockSize) * 8), nil
-				}
-			}
-		}
-	}
-	return 0, fmt.Errorf("No room to store the data, all the data blocks are occupied")
-}
-
 func initializeInodeTable(sb *datamodels.SuperBlock, fs *FileSystem) error {
 	var blockBytes []byte
 	blockBytes = make([]byte, uint64(sb.BlockSize))

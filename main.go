@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"log"
 
@@ -17,8 +18,102 @@ const (
 func main() {
 	// FormatTest()
 	// ReadFileSystemLayout()
-	fileCrudTest()
+	// fileCrudTest()
+	// PrintFileEntries()
+	WriteAndReadFromFile()
+	// PathResolutionTest("\\life.go")
+	// PathResolutionTest("\\test.txt")
+	// PathResolutionTest("\\test2.txt")
+	// PathResolutionTest("\\impDoc.doc")
+}
 
+func PathResolutionTest(fileName string) {
+	fs, sp := initDisk()
+
+	inodeNo, err := fileSystem.GetInodeForPath(fs, sp, fileName)
+
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Inode no: ", inodeNo)
+}
+
+func initDisk() (*fileSystem.FileSystem, *datamodels.SuperBlock) {
+
+	fs, err := fileSystem.InitializeFileSystemBlock()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	sp := &datamodels.SuperBlock{}
+	err = sp.Read(fs)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return fs, sp
+}
+
+func WriteAndReadFromFile() {
+	disk, err := blockdevice.OpenWindowsDisk(TEST_DISK_NUMBER)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer disk.Close()
+
+	fs, err := fileSystem.InitializeFileSystemBlock()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	sp := &datamodels.SuperBlock{}
+	err = sp.Read(fs)
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler, err := fileSystem.OpenFile("testdup.txt", 0)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	targetText := []byte("This is my file system!")
+
+	n, err := handler.Write(targetText)
+	fmt.Println("Wrote ", n, "bytes")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	textFromDisk := make([]byte, len(targetText))
+	n, err = handler.Read(textFromDisk)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("Text read from disk: " + string(textFromDisk))
+}
+
+func PrintFileEntries() {
+	disk, err := blockdevice.OpenWindowsDisk(TEST_DISK_NUMBER)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer disk.Close()
+
+	fs, err := fileSystem.InitializeFileSystemBlock()
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	byteBlocks, _ := fs.ReadBlocks(33313, 1)
+	j := 0
+
+	for i := 0; i < 5; i++ {
+
+		fileSize := binary.LittleEndian.Uint16(byteBlocks[j+8 : j+10])
+		fmt.Printf("%d\n", binary.LittleEndian.Uint64(byteBlocks[j:j+8]))
+		fmt.Printf("%d\n", fileSize)
+		fmt.Printf("%s\n", string(byteBlocks[j+10:j+10+int(fileSize)]))
+		j += 10 + int(fileSize)
+	}
 }
 
 func fileCrudTest() {
@@ -44,14 +139,24 @@ func fileCrudTest() {
 		Sb: sp,
 	}
 
-	// dr.CreateFile("life.go", datamodels.INODE_TYPE_FILE)
 	// dr.CreateFile("detach.doc", datamodels.INODE_TYPE_FILE)
 	files, err := dr.ListDirectoryFiles("/")
 	for _, file := range files {
 		file.Print()
 	}
-	// dr.CreateFile("test.doc", datamodels.INODE_TYPE_FILE)
-	_, err = dr.DeleteFile("happy.txt")
+	_, err = dr.CreateFile("testdup.txt", datamodels.INODE_TYPE_FILE)
+
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = dr.CreateFile("test2.txt", datamodels.INODE_TYPE_FILE)
+
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = dr.CreateFile("impDoc.doc", datamodels.INODE_TYPE_FILE)
 
 	if err != nil {
 		log.Fatal(err)

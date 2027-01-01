@@ -3,6 +3,7 @@ package fileSystem
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	datamodels "github.com/ajay-aravind/MoonLightFileSystem/fileSystem/dataModels"
 	"github.com/ajay-aravind/MoonLightFileSystem/fileSystem/fileSystemInterface"
@@ -24,12 +25,6 @@ func (dr *Directory) CreateFile(path string, Type uint8) (bool, error) {
 	// for now we create files in root directory only
 
 	validateFilename(path)
-	//todo find inode number from the path
-	fileEntry := &datamodels.FileEntry{
-		InodeNumber:  1,
-		FileNameSize: uint16(len(path)),
-		Filename:     []byte(path),
-	}
 
 	directoryInode := &datamodels.Inode{}
 	err := directoryInode.Read(dr.Fs, dr.Sb, 0)
@@ -38,6 +33,56 @@ func (dr *Directory) CreateFile(path string, Type uint8) (bool, error) {
 	}
 
 	directoryInode.Print()
+
+	// check if the file already exists
+	fileEntryList, err := dr.getFileEntryList(directoryInode)
+
+	if err != nil {
+		return false, err
+	}
+
+	for _, fileEntry := range fileEntryList {
+		if string(fileEntry.Filename) == path {
+			return false, fmt.Errorf("File already exists:", path)
+		}
+	}
+
+	//allocate inode number
+	fileInodeNumber, err := allocateAndGetInodeNumber(dr.Fs, dr.Sb)
+	if err != nil {
+		return false, err
+	}
+
+	fileInode := &datamodels.Inode{
+		Type:           Type,
+		Flags:          0,
+		Mode:           0,
+		UID:            0,
+		GID:            0,
+		LinkCount:      1,
+		Size:           0,
+		ATime:          time.Now().UnixMilli(),
+		MTime:          time.Now().UnixMilli(),
+		CTime:          time.Now().UnixMilli(),
+		Generation:     0,
+		DirectBlocks:   [6]uint64{},
+		SingleIndirect: 0,
+		DoubleIndirect: 0,
+		TripleIndirect: 0,
+	}
+	err = fileInode.Write(dr.Fs, dr.Sb, uint32(fileInodeNumber))
+	if err != nil {
+		return false, err
+	}
+
+	// optional: allocate datablock, may be we can do it, while writing to a file
+
+	//todo find inode number from the path
+	fileEntry := &datamodels.FileEntry{
+		InodeNumber:  fileInodeNumber,
+		FileNameSize: uint16(len(path)),
+		Filename:     []byte(path),
+	}
 
 	//todo: retry with next datablock if the first one is filled
 	dataBlockNumber := directoryInode.DirectBlocks[0]
@@ -103,7 +148,7 @@ func (dr *Directory) ListDirectoryFiles(path string) ([]*datamodels.FileMetadata
 		return nil, err
 	}
 
-	directoryInode.Print()
+	// directoryInode.Print()
 
 	//todo: retry with next datablock if the first one is filled
 	var fileEntries []*datamodels.FileEntry
@@ -148,6 +193,23 @@ func (dr *Directory) ListDirectoryFiles(path string) ([]*datamodels.FileMetadata
 	return fileMetadaList, nil
 }
 
+func (dr *Directory) getFileEntryList(directoryInode *datamodels.Inode) ([]*datamodels.FileEntry, error) {
+	var fileEntries []*datamodels.FileEntry
+	dataBlockNumber := 0
+
+	//todo: we are still looking for direct data blocks for file entries
+	for fileCount := uint64(0); fileCount < directoryInode.Size; {
+		fmt.Println("datablocknumber:", dataBlockNumber)
+		fileEntriesOfSingleBlock, err := datamodels.ReadAllFileEntriesInBlock(dr.Fs, directoryInode.DirectBlocks[dataBlockNumber], uint32(directoryInode.Size), 0)
+		if err != nil {
+			return nil, err
+		}
+		fileEntries = append(fileEntries, fileEntriesOfSingleBlock...)
+		fileCount += uint64(len(fileEntriesOfSingleBlock))
+		dataBlockNumber += 1
+	}
+	return fileEntries, nil
+}
 func validateFilename(name string) error {
 	if len(name) == 0 {
 		return errors.New("filename cannot be empty")

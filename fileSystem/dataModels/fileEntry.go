@@ -190,10 +190,12 @@ func RemoveFileEntry(fs fileSystemInterface.IfileSystem, fileName []byte, blockN
 				binary.LittleEndian.PutUint64(blockBytes[byteOffset-10:byteOffset-2], DELETED_INODE_NUMBER)
 				fs.WriteBlocks(blockNumber, blockBytes)
 				return true, nil
+			} else if inodeNumber == DELETED_INODE_NUMBER {
+				byteOffset += int(fileNameSize)
 			} else {
+				fileCount++
 				byteOffset += int(fileNameSize)
 			}
-			fileCount++
 		} else {
 			return false, fmt.Errorf("File entry not found in the datablock")
 		}

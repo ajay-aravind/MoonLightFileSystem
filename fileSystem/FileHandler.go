@@ -17,9 +17,31 @@ type FileHandler struct {
 	Closed      bool
 }
 
-func OpenFile(path string, Flags int) (*FileHandler, error) {
+// Close implements [IFileHandler].
+func (fh FileHandler) Close() error {
+	panic("unimplemented")
+}
+
+// Seek implements [IFileHandler].
+func (fh FileHandler) Seek(offset int64, whence int) (int64, error) {
+	panic("unimplemented")
+}
+
+func OpenFile(path string, Flags int) (IFileHandler, error) {
 	fs, err := InitializeFileSystemBlock()
-	inodeNumber := 0
+	sp := &datamodels.SuperBlock{}
+	err = sp.Read(fs)
+	if err != nil {
+		return nil, err
+	}
+
+	fileInode := &datamodels.Inode{}
+	fileInodeNumber, err := GetInodeForPath(fs, sp, path)
+	if err != nil {
+		return nil, err
+	}
+
+	err = fileInode.Read(fs, sp, fileInodeNumber)
 	if err != nil {
 		return nil, err
 	}
@@ -31,9 +53,9 @@ func OpenFile(path string, Flags int) (*FileHandler, error) {
 	return &FileHandler{
 		Fs:          fs,
 		Sb:          sb,
-		InodeNumber: uint64(inodeNumber),
+		InodeNumber: uint64(fileInodeNumber),
 		Offset:      0,
-		Generation:  0,
+		Generation:  uint32(fileInode.Generation),
 		Flags:       uint32(Flags),
 		Closed:      false,
 	}, nil
@@ -44,7 +66,23 @@ func OpenFile(path string, Flags int) (*FileHandler, error) {
 // return eof error for the read call after offset reaches eof
 // return error if read fails
 func (fh *FileHandler) Read(p []byte) (n int, err error) {
-	return 0, nil
+	fileInode := &datamodels.Inode{}
+	err = fileInode.Read(fh.Fs, &fh.Sb, uint32(fh.InodeNumber))
+	if err != nil {
+		return 0, err
+	}
+
+	blockBytes, err := fh.Fs.ReadBlocks(fileInode.DirectBlocks[0], 1)
+	if err != nil {
+		return 0, err
+	}
+	fileInode.ATime = time.Now().UnixMilli()
+	err = fileInode.Write(fh.Fs, &fh.Sb, uint32(fh.InodeNumber))
+	if err != nil {
+		return 0, err
+	}
+	copy(p, blockBytes[0:fileInode.Size])
+	return int(fileInode.Size), nil
 }
 
 // write n bytes from the buffer to file, offset starts from current position
@@ -55,6 +93,12 @@ func (fh *FileHandler) Write(p []byte) (n int, err error) {
 	if err != nil {
 		return 0, err
 	}
+
+	dataBlockNumber, err := allocateAndGetEmptyDataBlock(fh.Fs, &fh.Sb)
+	if err != nil {
+		return 0, err
+	}
+	fileInode.DirectBlocks[0] = dataBlockNumber
 
 	blockBytes, err := fh.Fs.ReadBlocks(fileInode.DirectBlocks[0], 1)
 	if err != nil {
@@ -70,6 +114,11 @@ func (fh *FileHandler) Write(p []byte) (n int, err error) {
 	fileInode.Size = uint64(len(p))
 	fileInode.MTime = time.Now().UnixMilli()
 
+	err = fileInode.Write(fh.Fs, &fh.Sb, uint32(fh.InodeNumber))
+	if err != nil {
+		return 0, err
+	}
+
 	return len(p), nil
 }
 
@@ -77,7 +126,7 @@ func (fh *FileHandler) Write(p []byte) (n int, err error) {
 // whence supports 3 options:
 // start, current, end
 // returns error if offset overflow the file limits
-func (fh *FileHandler) Seek(offset int64, whence int) (int64, error)
+// func (fh *FileHandler) Seek(offset int64, whence int) (int64, error)
 
-// closes the file handler
-func (fh *FileHandler) Close() error
+// // closes the file handler
+// func (fh *FileHandler) Close() error
